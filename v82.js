@@ -71,3 +71,123 @@ window.openApprovedSupplierBrief=openBriefModal;
 const observer=new MutationObserver(installButton);observer.observe(document.documentElement,{childList:true,subtree:true});
 installButton();
 })();
+
+
+// Security placement details: company label and approximate staffing per location.
+(()=> {
+  const install=()=>{
+    if(window.__sitePlanSecurityPlacementInstalled)return;
+    if(typeof window.refreshInspector!=='function'||typeof window.updateStats!=='function'||typeof window.addMarker!=='function'||typeof window.serializePlan!=='function')return;
+    const selectionCard=document.getElementById('selectionCard');
+    const nameInput=document.getElementById('selName');
+    const dimensionField=document.getElementById('dimensionField');
+    if(!selectionCard||!nameInput||!dimensionField)return;
+
+    const style=document.createElement('style');
+    style.textContent='.site-marker.security-placement-marker .ml{max-width:180px!important;font-size:8px!important}.security-guards-field input{font-variant-numeric:tabular-nums}';
+    document.head.appendChild(style);
+
+    const guardsField=document.createElement('div');
+    guardsField.className='field security-guards-field';
+    guardsField.id='securityGuardsField';
+    guardsField.style.display='none';
+    guardsField.innerHTML='<label for="securityGuardCount">Approx. guards at this location</label><input id="securityGuardCount" type="number" min="1" max="999" step="1" inputmode="numeric" placeholder="e.g. 4">';
+    dimensionField.after(guardsField);
+
+    const applyLabel=item=>{
+      if(!item||item.type!=='security')return;
+      item.content?.classList.add('security-placement-marker');
+      const company=String(item.name||'Security').trim()||'Security';
+      const count=Number(item.securityCount);
+      const hasCount=Number.isFinite(count)&&count>0;
+      const label=item.content?.querySelector('.ml');
+      if(label)label.textContent=hasCount?company+' · ~'+count:company;
+      if(item.marker)item.marker.title=hasCount?company+' · approx. '+count+' guards':company;
+    };
+
+    const originalRefreshInspector=window.refreshInspector;
+    window.refreshInspector=function(){
+      const result=originalRefreshInspector.apply(this,arguments);
+      const isSecurity=typeof selected!=='undefined'&&selected?.type==='security';
+      guardsField.style.display=isSecurity?'block':'none';
+      const nameLabel=nameInput.closest('.field')?.querySelector('label');
+      if(nameLabel)nameLabel.textContent=isSecurity?'Company':'Name';
+      if(isSecurity)document.getElementById('securityGuardCount').value=selected.securityCount??'';
+      return result;
+    };
+
+    const originalAddMarker=window.addMarker;
+    window.addMarker=function(type,position,data={}){
+      const item=originalAddMarker.apply(this,arguments);
+      if(item?.type==='security'){
+        item.securityCount=data.securityCount??'';
+        applyLabel(item);
+      }
+      return item;
+    };
+
+    const originalSerializePlan=window.serializePlan;
+    window.serializePlan=function(){
+      const plan=originalSerializePlan.apply(this,arguments);
+      if(typeof markers!=='undefined')plan.markers=plan.markers.map(row=>{
+        const item=markers.find(marker=>marker.id===row.id);
+        return item?.type==='security'?{...row,securityCount:item.securityCount??''}:row;
+      });
+      return plan;
+    };
+
+    const originalUpdateStats=window.updateStats;
+    window.updateStats=function(){
+      const result=originalUpdateStats.apply(this,arguments);
+      const rows=document.getElementById('summaryRows');
+      if(!rows||typeof markers==='undefined')return result;
+      rows.querySelector('.security-coverage-summary')?.remove();
+      const locations=markers.filter(item=>item.type==='security');
+      if(!locations.length)return result;
+      const section=document.createElement('div');
+      section.className='security-coverage-summary';
+      section.style.cssText='margin-top:14px;padding-top:12px;border-top:1px solid var(--line)';
+      const title=document.createElement('div');
+      title.style.cssText='font-weight:800;margin-bottom:7px';
+      title.textContent='Security coverage';
+      section.appendChild(title);
+      let total=0;
+      locations.forEach(item=>{
+        const row=document.createElement('div');
+        row.className='summary-row';
+        const company=document.createElement('span');
+        company.textContent=item.name||'Security';
+        const count=document.createElement('strong');
+        const n=Number(item.securityCount);
+        if(Number.isFinite(n)&&n>0){total+=n;count.textContent='~'+n+' guards'}
+        else count.textContent='Count not set';
+        row.append(company,count);
+        section.appendChild(row);
+      });
+      const totalRow=document.createElement('div');
+      totalRow.className='summary-row';
+      const totalLabel=document.createElement('span');
+      totalLabel.textContent='Approx. guards across locations';
+      const totalValue=document.createElement('strong');
+      totalValue.textContent=total?'~'+total:'—';
+      totalRow.append(totalLabel,totalValue);
+      section.appendChild(totalRow);
+      rows.appendChild(section);
+      return result;
+    };
+
+    document.addEventListener('input',event=>{
+      if(event.target===nameInput&&typeof selected!=='undefined'&&selected?.type==='security')applyLabel(selected);
+      if(event.target?.id==='securityGuardCount'&&typeof selected!=='undefined'&&selected?.type==='security'){
+        selected.securityCount=event.target.value===''?'':Math.max(1,Math.min(999,Math.round(Number(event.target.value))));
+        applyLabel(selected);
+        window.updateStats();
+        if(typeof window.autoSave==='function')window.autoSave();
+      }
+    });
+    window.__sitePlanSecurityPlacementInstalled=true;
+    window.updateStats();
+  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});
+  else install();
+})();
