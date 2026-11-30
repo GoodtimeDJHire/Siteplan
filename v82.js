@@ -386,3 +386,66 @@ installButton();
     if(event.target?.id==='illustratedExportToggle')requestAnimationFrame(updateToggleLabel);
   });
 })();
+
+
+// Keep the illustrated export switch beside whichever PDF action is visible.
+(()=> {
+  const isPlannerOpen=()=>!!document.querySelector('#plannerModule:not(.hidden)');
+  const isVisible=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).display!=='none';
+  const findExportButton=()=>{
+    const candidates=[...document.querySelectorAll('#plannerModule button,.top-actions button')]
+      .filter(button=>/export\\s*pdf/i.test((button.textContent||'').trim())&&isVisible(button));
+    return candidates.find(button=>button.closest('.map-toolbar'))||
+      candidates.find(button=>button.id==='printBtn')||candidates[0]||null;
+  };
+  const ensureToggle=()=>{
+    let toggle=document.getElementById('illustratedExportToggle');
+    const exportButton=findExportButton();
+    if(!isPlannerOpen()||!exportButton){if(toggle)toggle.style.display='none';return}
+    if(!toggle){
+      toggle=document.createElement('button');
+      toggle.type='button';
+      toggle.className='btn';
+      toggle.id='illustratedExportToggle';
+      toggle.setAttribute('role','switch');
+      toggle.setAttribute('aria-checked','false');
+      toggle.setAttribute('aria-pressed','false');
+      toggle.title='Use a simplified illustrated look when exporting the map as a PDF';
+    }
+    toggle.style.cssText='display:inline-flex!important;align-items:center;justify-content:center;white-space:nowrap;flex:0 0 auto;min-height:36px;padding:7px 10px;font-size:11px';
+    const on=toggle.getAttribute('aria-pressed')==='true';
+    toggle.textContent=window.matchMedia('(max-width:760px)').matches
+      ?'Drawn '+(on?'On':'Off')
+      :'Illustrated PDF: '+(on?'On':'Off');
+    if(toggle.parentElement!==exportButton.parentElement||toggle.nextElementSibling!==exportButton){
+      exportButton.before(toggle);
+    }
+    if(!toggle.dataset.spSwitchBound){
+      toggle.dataset.spSwitchBound='true';
+      toggle.addEventListener('click',()=>{
+        const enabled=toggle.getAttribute('aria-pressed')!=='true';
+        toggle.setAttribute('aria-pressed',String(enabled));
+        toggle.setAttribute('aria-checked',String(enabled));
+        toggle.textContent=window.matchMedia('(max-width:760px)').matches
+          ?'Drawn '+(enabled?'On':'Off')
+          :'Illustrated PDF: '+(enabled?'On':'Off');
+      });
+    }
+  };
+  const exportClick=event=>{
+    const button=event.target?.closest?.('button');
+    if(!button||!(/export\\s*pdf/i.test((button.textContent||'').trim())))return;
+    const toggle=document.getElementById('illustratedExportToggle');
+    if(!toggle||toggle.getAttribute('aria-pressed')!=='true')return;
+    document.body.classList.add('illustrated-map-export');
+    const cleanup=()=>document.body.classList.remove('illustrated-map-export');
+    window.addEventListener('afterprint',cleanup,{once:true});
+    setTimeout(cleanup,120000);
+  };
+  document.addEventListener('click',exportClick,true);
+  const observer=new MutationObserver(ensureToggle);
+  observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+  window.addEventListener('resize',ensureToggle,{passive:true});
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureToggle,{once:true});
+  else ensureToggle();
+})();
