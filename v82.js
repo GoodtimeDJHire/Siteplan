@@ -211,15 +211,19 @@ installButton();
     style.textContent='body.illustrated-map-export #map{filter:url(#spIllustratedMapFilter) sepia(.12) saturate(.9)} body.illustrated-map-export .map-wrap{background:#e9e3d4!important} #illustratedExportToggle{white-space:nowrap} #illustratedExportToggle[aria-pressed="true"]{background:#e8f5d7!important;border-color:#83b44e!important;color:#233512!important} @media(max-width:760px){.top-actions{max-width:100%;overflow-x:auto}.top-actions #illustratedExportToggle{flex:none}}';
     document.head.appendChild(style);
 
-    const toggle=document.createElement('button');
-    toggle.type='button';
-    toggle.className='btn';
-    toggle.id='illustratedExportToggle';
-    toggle.setAttribute('role','switch');
-    toggle.setAttribute('aria-checked','false');
-    toggle.setAttribute('aria-pressed','false');
-    toggle.textContent='Illustrated PDF: Off';
-    toggle.title='Toggle a simplified, hand-drawn look for the exported PDF';
+    let toggle=document.getElementById('illustratedExportToggle');
+    if(!toggle){
+      toggle=document.createElement('button');
+      toggle.type='button';
+      toggle.className='btn';
+      toggle.id='illustratedExportToggle';
+      toggle.setAttribute('role','switch');
+      toggle.setAttribute('aria-checked','false');
+      toggle.setAttribute('aria-pressed','false');
+      toggle.textContent='Illustrated PDF: Off';
+      toggle.title='Toggle a simplified, hand-drawn look for the exported PDF';
+    }
+    toggle.dataset.spSwitchBound='true';
     toggle.addEventListener('click',()=>{
       illustrated=!illustrated;
       toggle.setAttribute('aria-checked',String(illustrated));
