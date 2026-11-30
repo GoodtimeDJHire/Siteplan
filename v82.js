@@ -394,6 +394,9 @@ installButton();
 
 // Keep the illustrated export switch beside whichever PDF action is visible.
 (()=> {
+  const visibilityStyle=document.createElement('style');
+  visibilityStyle.textContent='body:not(:has(#plannerModule:not(.hidden))) #illustratedExportToggle{display:none!important} body:has(#plannerModule:not(.hidden)) #illustratedExportToggle{display:inline-flex!important}';
+  document.head.appendChild(visibilityStyle);
   const isPlannerOpen=()=>!!document.querySelector('#plannerModule:not(.hidden)');
   const isVisible=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).display!=='none';
   const findExportButton=()=>{
@@ -405,7 +408,7 @@ installButton();
   const ensureToggle=()=>{
     let toggle=document.getElementById('illustratedExportToggle');
     const exportButton=findExportButton();
-    if(!isPlannerOpen()||!exportButton){if(toggle)toggle.style.display='none';return}
+    if(!exportButton)return
     if(!toggle){
       toggle=document.createElement('button');
       toggle.type='button';
