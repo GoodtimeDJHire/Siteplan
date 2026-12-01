@@ -474,11 +474,12 @@ if(typeof window.clearVisualPlan==='function'){
 
 // Open an owner-approved shared snapshot as a separate editable event.
 (()=>{
-  const token=new URLSearchParams(location.hash.slice(1)).get('restoreMap');
-  if(!/^[a-f0-9]{44}$/.test(token||''))return;
   const show=()=>{
+    const token=new URLSearchParams(location.hash.slice(1)).get('restoreMap');
+    if(!/^[a-f0-9]{44}$/.test(token||'')||document.getElementById('siteplanRestorePanel'))return;
     const panel=document.createElement('div');
-    panel.style.cssText='position:fixed;z-index:1000;bottom:20px;right:16px;width:min(360px,calc(100vw - 32px));background:white;color:#192735;border:1px solid #cfdae4;border-radius:12px;padding:16px;box-shadow:0 5px 30px #19304038';
+    panel.id='siteplanRestorePanel';
+    panel.style.cssText='position:fixed;z-index:8500;top:76px;right:16px;width:min(360px,calc(100vw - 32px));background:white;color:#192735;border:1px solid #cfdae4;border-radius:12px;padding:16px;box-shadow:0 5px 30px #19304038';
     const heading=document.createElement('strong');
     heading.textContent='Recover saved site map';
     const status=document.createElement('p');
@@ -489,6 +490,9 @@ if(typeof window.clearVisualPlan==='function'){
     button.className='btn primary';
     button.textContent='Restore editable copy';
     panel.append(heading,status,button);
+    const style=document.createElement('style');
+    style.textContent='body:has(#authModal:not(.hidden)) #siteplanRestorePanel{display:none}';
+    document.head.append(style);
     document.body.append(panel);
 
     button.addEventListener('click',async()=>{
@@ -546,6 +550,7 @@ if(typeof window.clearVisualPlan==='function'){
       }
     });
   };
+  window.addEventListener('hashchange',show);
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show,{once:true});
   else show();
 })();
