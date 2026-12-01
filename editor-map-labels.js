@@ -200,8 +200,8 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
         if(!glyph)return;
         const geometry=preservesGeometry(item.type);
         const hit=geometry?hits.find(other=>other.index===index):null;
-        if(printing&&geometry&&(!hit||hit.right-hit.left<25||hit.bottom-hit.top<16))return;
-        const badgeWidth=printing?(geometry?Math.min(98,hit.right-hit.left):Math.min(176,Math.max(70,width(item.name,11,700)+37))):Math.max(geometry?40:70,Math.ceil(width(item.name,11,700)+(geometry?12:37)));
+        if(geometry&&(!hit||hit.right-hit.left<25||hit.bottom-hit.top<16))return;
+        const badgeWidth=geometry?Math.min(98,hit.right-hit.left):Math.min(176,Math.max(70,width(item.name,11,700)+37));
         const halfHeight=geometry?8:14;
         // The symbol's centre remains on the marker even when the name extends to the left.
         const offsets=geometry?[-badgeWidth/2]:[-14,14-badgeWidth];
@@ -254,7 +254,7 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
 
       const name=item.name;
       const size=item.size||'';
-      const max=printing?(item.corners?Math.min(w*.18,h*.34):item.font):11;
+      const max=item.corners?Math.min(w*.18,h*.34):item.font;
       const words=name.trim().split(/\s+/);
       let nameLines=[name];
       if(words.length>1){
@@ -294,9 +294,6 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
           }
           if(label)break;
         }
-      }
-      if(!label&&!printing&&visible.x>=0&&visible.x<=viewport.clientWidth&&visible.y>=0&&visible.y<=viewport.clientHeight){
-        label={lines:[name],font:11,dimension:size,small:9,x:center.x,y:center.y,inside:true,box:{left:center.x-width(name,11,700)/2-3,right:center.x+width(name,11,700)/2+3,top:center.y-12,bottom:center.y+12}};
       }
       if(!label){overflowLabels.push({name,size});return;}
       occupied.push(label.box);
@@ -423,7 +420,6 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
   printObserver.observe(document.body,{attributes:true,attributeFilter:['class']});
   map.getDiv().parentElement.addEventListener('click',queue,true);
   map.addListener('idle',queue);
-  map.addListener('zoom_changed',queue);
   const drawInspector=window.refreshInspector;
   if(typeof drawInspector==='function'){
     window.refreshInspector=function(){
