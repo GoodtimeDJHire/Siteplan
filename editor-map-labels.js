@@ -40,7 +40,10 @@ function installEditorMapLabels(map, items, objects){
     const prefs=settings();
     const hidden=new Set(prefs.hidden);
     const labeled=new Set(prefs.labeled);
-    if(checked)labeled.add(selected.id);
+    if(checked){
+      labeled.add(selected.id);
+      prefs.visible=true;
+    }
     else labeled.delete(selected.id);
     prefs.labeled=[...labeled];
     if(checked)hidden.delete(selected.id);
@@ -165,15 +168,24 @@ function installEditorMapLabels(map, items, objects){
         const geometry=preservesGeometry(item.type);
         const hit=geometry?hits.find(other=>other.index===index):null;
         if(geometry&&(!hit||hit.right-hit.left<25||hit.bottom-hit.top<16))return;
-        const halfWidth=geometry?Math.min(49,(hit.right-hit.left)/2):49;
+        const badgeWidth=geometry?Math.min(98,hit.right-hit.left):Math.min(176,Math.max(70,width(item.name,11,700)+37));
         const halfHeight=geometry?8:14;
-        const box={left:center.x-halfWidth,right:center.x+halfWidth,top:center.y-halfHeight,bottom:center.y+halfHeight};
-        if(visible.x<49||visible.y<14||visible.x>viewport.clientWidth-49||visible.y>viewport.clientHeight-14||
-          occupied.some(other=>collides(box,other))||hits.some(other=>other.index!==index&&collides(box,other)))return;
+        // The symbol's centre remains on the marker even when the name extends to the left.
+        const offsets=geometry?[-badgeWidth/2]:[-14,14-badgeWidth];
+        const placements=offsets.map((offset,i)=>({
+          offset,reverse:i===1,left:center.x+offset,right:center.x+offset+badgeWidth,
+          top:center.y-halfHeight,bottom:center.y+halfHeight
+        }));
+        const box=placements.find(other=>visible.x+other.offset>=0&&visible.y>=halfHeight&&
+          visible.x+other.offset+badgeWidth<=viewport.clientWidth&&visible.y+halfHeight<=viewport.clientHeight&&
+          !occupied.some(taken=>collides(other,taken))&&!hits.some(taken=>taken.index!==index&&collides(other,taken)));
+        if(!box)return;
         const badge=document.createElement('div');
         badge.className='editor-map-label editor-icon-badge'+(geometry?' editor-geometry-label':'');
-        if(geometry)badge.style.width=2*halfWidth+'px';
-        badge.style.left=center.x+'px';
+        badge.style.width=badgeWidth+'px';
+        badge.style.left=box.left+'px';
+        badge.style.transform='translateY(-50%)';
+        if(box.reverse)badge.style.flexDirection='row-reverse';
         badge.style.top=center.y+'px';
         const symbol=document.createElement('span');
         symbol.className='editor-icon-badge-symbol';
@@ -278,19 +290,20 @@ function installEditorMapLabels(map, items, objects){
     body #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:flex!important}
     body #plannerModule .editor-point-marker .editor-point-glyph {display:none!important}
     body #plannerModule .editor-point-marker:not(.site-text-label,.portaloo-marker,.table-marker,.barleaner-marker) {background:var(--editor-custom-icon,var(--marker))!important}
-        #plannerModule .editor-point-with-badge {opacity:0!important}
+        body #plannerModule .editor-point-marker:not(.site-text-label,.portaloo-marker,.table-marker,.barleaner-marker) .mi {color:#fff!important}
+    #plannerModule .editor-point-with-badge {opacity:0!important}
     #plannerModule #map .editor-icon-badge {
       box-sizing:border-box;width:98px;height:28px;display:flex;gap:4px;align-items:center;
-      padding:2px 4px 2px 2px;border:1px solid #52666e;border-radius:5px;
-      transform:translate(-50%,-50%);font:700 10px/1 Arial,sans-serif;background:#fff;
+      padding:2px;border:1px solid #52666e;border-radius:14px;
+      transform:translate(-50%,-50%);font:700 11px/1 Arial,sans-serif;background:#fff;
     }
     #plannerModule #map .editor-geometry-label {height:16px;justify-content:center}
     #plannerModule .editor-custom-geometry-colour .mi {filter:drop-shadow(0 0 2px var(--editor-custom-icon)) drop-shadow(0 0 1px var(--editor-custom-icon))}
     .editor-icon-badge-symbol {
-      flex:0 0 20px;height:20px;color:#fff;border-radius:3px;display:grid;place-items:center;
+      flex:0 0 22px;height:22px;color:#fff!important;border-radius:50%;display:grid;place-items:center;
     }
     .editor-icon-badge-symbol svg {width:15px;height:15px}
-    .editor-icon-badge-name {min-width:0;overflow:hidden;text-overflow:ellipsis}
+    .editor-icon-badge-name {min-width:0;overflow:hidden;text-overflow:ellipsis;padding-inline:2px}
     body.siteplan-print-export #plannerModule #map .editor-map-labels {display:block!important}
     body.siteplan-print-export #plannerModule .editor-original-label,
     body.siteplan-print-export #plannerModule .editor-point-marker .ml {display:none!important}
