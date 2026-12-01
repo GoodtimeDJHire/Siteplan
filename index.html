@@ -2272,6 +2272,7 @@ body.siteplan-print-export .print-marquee-label{font-size:10px!important;padding
   body.siteplan-print-export #plannerModule>.map-wrap,body.siteplan-print-export #plannerModule #map{position:absolute!important;inset:0!important;width:100vw!important;height:100vh!important}
 }
 </style>
+<link rel="stylesheet" href="/editor-map-labels.css">
 </head>
 <body>
 
@@ -2553,6 +2554,18 @@ const OBJECT_TYPES = [
 const DRAW_COLOURS=['#ff8a00','#ef233c','#21a7e8','#7c3aed','#22c55e','#ffd400','#ffffff','#111827','#ec4899','#06b6d4','#8b5cf6','#f97316'];
 
 let map, AdvancedMarkerElement, PlaceAutocompleteElement;
+let queueEditorMapLabels=()=>{};
+
+function editorLabelItems(){
+  return markers.map(item=>{
+    const footprint=isMapFootprint(item);
+    const name=item.name||OBJECT_TYPES.find(row=>row[0]===item.type)?.[2]||item.type;
+    return {name,type:item.type,position:item.editorDragCorners?midpointGeo(item.editorDragCorners):item.marker?.position||item.position,
+      corners:footprint?(item.editorDragCorners||marqueeCorners(item)):null,
+      size:footprint?Number(item.marqueeLength)+' × '+Number(item.marqueeWidth)+' M':'',
+      font:normalMarkerPixelsForZoom(map.getZoom(),item.iconSize,item.iconSizeZoom??19)};
+  });
+}
 
 let undoStack=[], redoStack=[], historyLock=false, lastHistoryJSON='';
 
@@ -2739,7 +2752,7 @@ function marqueeLabelPoint(item){
 function createMarqueeDimensionLabel(item){
   if(item.marqueeLabel){item.marqueeLabel.map=map;return}
   const labelEl=document.createElement('div');
-  labelEl.className='geo-marquee-label';
+  labelEl.className='geo-marquee-label editor-original-label';
   labelEl.textContent=footprintLabel(item);
   item.marqueeLabelText=labelEl;
   item.marqueeLabel=new AdvancedMarkerElement({map,position:marqueeLabelPoint(item),content:labelEl,gmpDraggable:false,zIndex:999});
@@ -2759,6 +2772,7 @@ function updateMarqueeOverlay(item){
     item.marqueeHandles.forEach((h,i)=>{h.position=corners[i]});
   }
   if(item.marqueeRotateHandle)item.marqueeRotateHandle.position=marqueeRotatePoint(item);
+  queueEditorMapLabels();
   if(item.marqueeLabel){item.marqueeLabel.position=marqueeLabelPoint(item);if(item.marqueeLabelText)item.marqueeLabelText.textContent=footprintLabel(item);}
 }
 function clearMarqueeControls(item){
@@ -2917,7 +2931,12 @@ function addMarquee(position,data={}){
     clearMarqueeControls(item);
   });
 
+  item.marqueeOverlay.addListener('drag',()=>{
+    item.editorDragCorners=item.marqueeOverlay.getPath().getArray().map(p=>p.toJSON());
+    queueEditorMapLabels();
+  });
   item.marqueeOverlay.addListener('dragend',()=>{
+    item.editorDragCorners=null;
     const pts=item.marqueeOverlay.getPath().getArray().map(p=>({lat:p.lat(),lng:p.lng()}));
     item.position=midpointGeo(pts);
     updateMarqueeOverlay(item);
@@ -3158,6 +3177,7 @@ function deleteEvent(id){if(!confirm('Delete this saved event and its local plan
 
 function initApp(){
   map=new google.maps.Map(byId('map'),{center:{lat:-41.2866,lng:174.7756},zoom:18,mapTypeId:'satellite',tilt:0,mapId:'DEMO_MAP_ID',streetViewControl:false,fullscreenControl:true,mapTypeControl:true,gestureHandling:'greedy'});
+  queueEditorMapLabels=installEditorMapLabels(map,editorLabelItems,OBJECT_TYPES,eventObjectIcon);
   setupPlaces(); buildObjectButtons(); setupIconSearch(); buildColourPalette(); wireUI(); ensureCurrentEvent();
   map.addListener('click',e=>{
     if(pendingObjectType){handleMapClick(e.latLng);return}
@@ -3371,11 +3391,21 @@ function addMarker(type,position,data={}){
     }
   };
   const content=markerContent(item);
+  content.classList.add('editor-point-marker');
+  const icon=['table','barleaner','toilet','portabletoilet','label'].includes(type)?null:eventObjectIcon(type);
+  if(icon){
+    const glyph=document.createElement('span');
+    glyph.className='editor-point-glyph';
+    glyph.setAttribute('aria-hidden','true');
+    glyph.innerHTML=icon;
+    content.append(glyph);
+  }
   const marker=new AdvancedMarkerElement({map,position:item.position,content,anchorLeft:'-50%',anchorTop:'-50%',gmpDraggable:true,title:item.name});
   item.marker=marker;item.content=content;
   applyGroundMarkerSize(item,map);
 
   marker.addListener('click',()=>selectItem(item));
+  marker.addListener('drag',queueEditorMapLabels);
   marker.addListener('dragend',()=>{
     const p=marker.position;
     item.position={lat:typeof p.lat==='function'?p.lat():Number(p.lat),lng:typeof p.lng==='function'?p.lng():Number(p.lng)};
@@ -3748,6 +3778,7 @@ function duplicateSelected(){
 }
 
 function updateStats(){
+  queueEditorMapLabels();
   byId('objectCount').textContent=markers.reduce((total,m)=>total+(isToiletItem(m)?toiletLayout(m.toiletLayout).rows*toiletLayout(m.toiletLayout).columns:1),0);
   let b=0,a=0;shapes.forEach(s=>{const path=s.overlay.getPath().getArray();if(s.type==='barrier')b+=google.maps.geometry.spherical.computeLength(path);if(s.type==='zone')a+=google.maps.geometry.spherical.computeArea(path)});
   byId('barrierTotal').textContent=fmtM(b);byId('zoneTotal').textContent=fmtArea(a);
@@ -3766,6 +3797,7 @@ function serializePlan(){
 }
 function savePlan(showToast=true){const plan=serializePlan();localStorage.setItem('siteplan_current_plan',JSON.stringify(plan));const e=activeEvent();if(e){e.name=plan.eventName||e.name;e.plan=plan;e.budget=eventBudget||0;e.updated=new Date().toISOString();saveEvents()}if(showToast)toast('Event saved')}
 function autoSave(){
+  queueEditorMapLabels();
   if(isRestoringPlan||historyLock)return;
   savePlan(false);
   commitHistory();
@@ -5050,6 +5082,7 @@ async function siteplanAuthInit(){
 </div>
 
 <script src="/siteplan-runtime-20260916.js"></script>
+<script src="/editor-map-labels.js"></script>
 <script src="/v82.js?v=20261201-illustrated-toggle-2"></script>
 <script>
 window.addEventListener('DOMContentLoaded', async () => {
