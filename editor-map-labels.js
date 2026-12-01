@@ -57,6 +57,7 @@ function installEditorMapLabels(map, items, objects){
   reset.textContent='Reset';
   const hasIcon=item=>!!(item?.marker&&item.type!=='label'&&item.content?.querySelector('.mi'));
   const selectedIcon=()=>selected?.id&&hasIcon(selected)?selected:null;
+  const preservesGeometry=type=>['toilet','portabletoilet','table','barleaner'].includes(type);
   const labelEnabled=(item,prefs)=>!!item&&!prefs.hidden.includes(item.id)&&(!hasIcon(item)||prefs.labeled.includes(item.id));
   const defaultColour=type=>objects.find(meta=>meta[0]===type)?.[3]||'#435f66';
   const iconColour=(item,prefs)=>/^#[0-9a-f]{6}$/i.test(prefs.colors[item?.id]||'')?prefs.colors[item.id]:defaultColour(item?.type);
@@ -140,7 +141,11 @@ function installEditorMapLabels(map, items, objects){
     const hits=records.flatMap((item,index)=>{
       const content=liveMarkers[index]?.content;
       content?.classList.remove('editor-point-with-badge');
-      if(hasIcon(liveMarkers[index]))content.style.setProperty('--editor-custom-icon',iconColour(liveMarkers[index],prefs));
+      if(hasIcon(liveMarkers[index])){
+        const id=liveMarkers[index].id;
+        content.style.setProperty('--editor-custom-icon',iconColour(liveMarkers[index],prefs));
+        content.classList.toggle('editor-custom-geometry-colour',preservesGeometry(item.type)&&Object.hasOwn(prefs.colors,id));
+      }
       if(!content||item.corners||item.type==='label')return [];
       const center=pixel(item.position);
       const size=content.getBoundingClientRect();
@@ -156,12 +161,18 @@ function installEditorMapLabels(map, items, objects){
       if(pointIcon){
         const content=liveMarkers[index]?.content;
         const glyph=content?.querySelector('.mi');
-        if(!glyph||item.type==='toilet'||item.type==='portabletoilet'||item.type==='table'||item.type==='barleaner')return;
-        const box={left:center.x-49,right:center.x+49,top:center.y-14,bottom:center.y+14};
+        if(!glyph)return;
+        const geometry=preservesGeometry(item.type);
+        const hit=geometry?hits.find(other=>other.index===index):null;
+        if(geometry&&(!hit||hit.right-hit.left<25||hit.bottom-hit.top<16))return;
+        const halfWidth=geometry?Math.min(49,(hit.right-hit.left)/2):49;
+        const halfHeight=geometry?8:14;
+        const box={left:center.x-halfWidth,right:center.x+halfWidth,top:center.y-halfHeight,bottom:center.y+halfHeight};
         if(visible.x<49||visible.y<14||visible.x>viewport.clientWidth-49||visible.y>viewport.clientHeight-14||
           occupied.some(other=>collides(box,other))||hits.some(other=>other.index!==index&&collides(box,other)))return;
         const badge=document.createElement('div');
-        badge.className='editor-map-label editor-icon-badge';
+        badge.className='editor-map-label editor-icon-badge'+(geometry?' editor-geometry-label':'');
+        if(geometry)badge.style.width=2*halfWidth+'px';
         badge.style.left=center.x+'px';
         badge.style.top=center.y+'px';
         const symbol=document.createElement('span');
@@ -171,8 +182,11 @@ function installEditorMapLabels(map, items, objects){
         const name=document.createElement('span');
         name.className='editor-icon-badge-name';
         name.textContent=item.name;
-        badge.append(symbol,name);
-        content.classList.add('editor-point-with-badge');
+        if(geometry)badge.append(name);
+        else{
+          badge.append(symbol,name);
+          content.classList.add('editor-point-with-badge');
+        }
         fragment.append(badge);
         occupied.push(box);
         return;
@@ -270,6 +284,8 @@ function installEditorMapLabels(map, items, objects){
       padding:2px 4px 2px 2px;border:1px solid #52666e;border-radius:5px;
       transform:translate(-50%,-50%);font:700 10px/1 Arial,sans-serif;background:#fff;
     }
+    #plannerModule #map .editor-geometry-label {height:16px;justify-content:center}
+    #plannerModule .editor-custom-geometry-colour .mi {filter:drop-shadow(0 0 2px var(--editor-custom-icon)) drop-shadow(0 0 1px var(--editor-custom-icon))}
     .editor-icon-badge-symbol {
       flex:0 0 20px;height:20px;color:#fff;border-radius:3px;display:grid;place-items:center;
     }
