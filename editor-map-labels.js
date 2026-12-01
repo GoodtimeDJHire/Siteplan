@@ -1,3 +1,10 @@
+// Use the same bar artwork in the palette, map and legend.
+const previousMapObjectIcon=eventObjectIcon;
+eventObjectIcon=function(type){
+  if(!['bar','beer','cocktail'].includes(type))return previousMapObjectIcon(type);
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-9 9-9-9ZM12 14v6M8 20h8M7 9h10M16 5l3-3"/></svg>';
+};
+
 /* Interactive labels use the same projected corners as the saved footprints. */
 function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
   const legend=document.createElement('details');
@@ -142,7 +149,7 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
       const shade=iconColour({...marker,type:item.type},prefs);
       types.set(item.type+':'+shade,{type:item.type,shade});
     });
-    const numbered=[];
+    const overflowLabels=[];
     const occupied=[];
     const fragment=document.createDocumentFragment();
     printLegend.hidden=true;
@@ -206,7 +213,7 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
           visible.x+other.offset+badgeWidth<=viewport.clientWidth&&visible.y+halfHeight<=viewport.clientHeight&&
           !occupied.some(taken=>collides(other,taken))&&!hits.some(taken=>taken.index!==index&&collides(other,taken)));
         if(!box){
-          if(visible.x>=0&&visible.x<=viewport.clientWidth&&visible.y>=0&&visible.y<=viewport.clientHeight)numbered.push({id:'',name:item.name,size:'',drawn:false});
+          if(visible.x>=0&&visible.x<=viewport.clientWidth&&visible.y>=0&&visible.y<=viewport.clientHeight)overflowLabels.push({name:item.name,size:''});
           return;
         }
         const badge=document.createElement('div');
@@ -245,34 +252,68 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
       const name=item.name;
       const size=item.size||'';
       const max=item.corners?Math.min(w*.18,h*.34):item.font;
-      const id=String(index+1);
-      function candidate(text,font,dimension){
+      const words=name.trim().split(/\s+/);
+      let nameLines=[name];
+      if(words.length>1){
+        let bestWidth=Infinity;
+        for(let i=1;i<words.length;i++){
+          const first=words.slice(0,i).join(' '),second=words.slice(i).join(' ');
+          const splitWidth=Math.max(width(first,11,700),width(second,11,700));
+          if(splitWidth<bestWidth){bestWidth=splitWidth;nameLines=[first,second];}
+        }
+      }
+      function candidate(lines,font,dimension,x=center.x,y=center.y,inside=true){
         const small=Math.max(9,font*.76);
-        const bw=Math.max(width(text,font,700),dimension?width(dimension,small,600):0)+6;
-        const bh=font*1.12+(dimension?small*1.12:0)+4;
-        if(bw>w-2||bh>h-2)return null;
-        const dx=(bw*c+bh*s)/2+1,dy=(bw*s+bh*c)/2+1;
-        const box={left:center.x-dx,right:center.x+dx,top:center.y-dy,bottom:center.y+dy};
+        const bw=Math.max(...lines.map(text=>width(text,font,700)),dimension?width(dimension,small,600):0)+6;
+        const bh=(lines.length*font+(dimension?small:0))*1.12+4;
+        if(inside&&(bw>w-2||bh>h-2))return null;
+        const dx=inside?(bw*c+bh*s)/2+1:bw/2+1;
+        const dy=inside?(bw*s+bh*c)/2+1:bh/2+1;
+        const box={left:x-dx,right:x+dx,top:y-dy,bottom:y+dy};
+        const viewX=visible.x+x-center.x,viewY=visible.y+y-center.y;
+        if(viewX-dx<0||viewY-dy<0||viewX+dx>viewport.clientWidth||viewY+dy>viewport.clientHeight)return null;
         if(occupied.some(other=>collides(box,other))||hits.some(other=>collides(box,other)))return null;
-        return {text,font,dimension,small,box};
+        return {lines,font,dimension,small,box,x,y,inside};
       }
       let label;
-      for(let font=Math.floor(Math.min(max,viewport.clientWidth/2));font>=11&&!label;font--)label=candidate(name,font,size);
-      if(!label){
-        label=candidate(id,11,'');
-        numbered.push({id,name,size,drawn:!!label});
+      for(let font=Math.floor(Math.min(max,viewport.clientWidth/2));font>=11&&!label;font--){
+        label=candidate([name],font,size)||candidate(nameLines,font,size);
       }
-      if(!label)return;
+      if(!label&&item.corners){
+        const rx=(w*c+h*s)/2,ry=(w*s+h*c)/2;
+        for(const lines of [nameLines,[name]]){
+          const halfW=(Math.max(...lines.map(text=>width(text,11,700)),width(size,9,600))+6)/2;
+          const halfH=(lines.length*11+(size?9:0))*1.12/2+2;
+          const positions=[[0,-ry-halfH-5],[0,ry+halfH+5],[rx+halfW+5,0],[-rx-halfW-5,0]];
+          for(const [dx,dy] of positions){
+            label=candidate(lines,11,size,center.x+dx,center.y+dy,false);
+            if(label)break;
+          }
+          if(label)break;
+        }
+      }
+      if(!label){overflowLabels.push({name,size});return;}
       occupied.push(label.box);
+      if(!label.inside){
+        const leader=document.createElement('span');
+        leader.className='editor-label-leader';
+        leader.style.left=center.x+'px';
+        leader.style.top=center.y+'px';
+        leader.style.width=Math.hypot(label.x-center.x,label.y-center.y)+'px';
+        leader.style.transform='rotate('+Math.atan2(label.y-center.y,label.x-center.x)+'rad)';
+        fragment.append(leader);
+      }
       const tag=document.createElement('div');
       tag.className='editor-map-label';
-      tag.style.left=center.x+'px';
-      tag.style.top=center.y+'px';
-      tag.style.transform='translate(-50%,-50%) rotate('+angle+'rad)';
+      tag.style.left=label.x+'px';
+      tag.style.top=label.y+'px';
+      tag.style.transform='translate(-50%,-50%) rotate('+(label.inside?angle:0)+'rad)';
       tag.style.fontSize=label.font+'px';
-      const title=document.createElement('span');
-      title.textContent=label.text;
-      tag.append(title);
+      for(const text of label.lines){
+        const title=document.createElement('span');
+        title.textContent=text;
+        tag.append(title);
+      }
       if(label.dimension){
         const sub=document.createElement('small');
         sub.textContent=label.dimension;
@@ -282,20 +323,20 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
       fragment.append(tag);
     });
     layer.replaceChildren(fragment);
-    if(printing&&numbered.length){
+    if(printing&&overflowLabels.length){
       const keyTitle=document.createElement('strong');
-      keyTitle.textContent='Map label references';
+      keyTitle.textContent='Additional map labels';
       const rows=document.createElement('div');
-      for(const {id,name,size,drawn} of numbered){
+      for(const {name,size} of overflowLabels){
         const line=document.createElement('div');
-        line.textContent=[drawn?id:'',name,size].filter(Boolean).join(' · ');
+        line.textContent=[name,size].filter(Boolean).join(' · ');
         rows.append(line);
       }
       printLegend.replaceChildren(keyTitle,rows);
       printLegend.hidden=false;
     }
 
-    const key=JSON.stringify([[...types.keys()],numbered]);
+    const key=JSON.stringify([[...types.keys()],overflowLabels]);
     if(key===legendKey)return;
     legendKey=key;
     entries.replaceChildren();
@@ -317,10 +358,10 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
       else symbol.textContent=meta?.[1]||'•';
       row(symbol,meta?.[2]||type);
     }
-    for(const {id,name,size,drawn} of numbered){
-      const symbol=document.createElement('b');
-      symbol.textContent=id;
-      row(symbol,[name,size,drawn?'':'Zoom in to locate'].filter(Boolean).join(' · '));
+    for(const {id,name,size,drawn} of overflowLabels){
+      const symbol=document.createElement('span');
+      symbol.textContent='•';
+      row(symbol,[name,size].filter(Boolean).join(' · '));
     }
     legend.hidden=false;
   }
@@ -336,6 +377,10 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
     }
     .editor-print-label-key>div {column-count:var(--editor-print-key-columns,1);column-gap:8px}
     .editor-print-label-key>div>div {break-inside:avoid}
+    .editor-label-leader {
+      position:absolute;height:1px;background:#fff;box-shadow:0 0 1px #192c34;
+      transform-origin:left center;pointer-events:none
+    }
     #plannerModule .editor-icon-properties {padding:8px 0;border-top:1px solid #d4dce5;margin-top:8px}
     #plannerModule .editor-icon-properties input[type=color] {width:44px;height:28px;cursor:pointer}
     body #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:none!important}
