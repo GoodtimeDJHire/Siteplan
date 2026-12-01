@@ -1,3 +1,10 @@
+// Keep the exit pictogram consistent between placed markers and their legend.
+const originalEditorObjectIcon=eventObjectIcon;
+eventObjectIcon=function(type){
+  if(type!=='fireexit')return originalEditorObjectIcon(type);
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 21H4V3h10v5M14 17v4h-4M13 12h8m-3-3 3 3-3 3"/><circle cx="9" cy="8" r="1.2" fill="currentColor" stroke="none"/><path d="m7 13 2-3 2 2m-2 0 1 3-2 3m2-3 2 2"/></svg>';
+};
+
 /* Interactive labels use the same projected corners as the saved footprints. */
 function installEditorMapLabels(map, items, objects, iconFor){
   const legend=document.createElement('details');
@@ -5,7 +12,41 @@ function installEditorMapLabels(map, items, objects, iconFor){
   const summary=document.createElement('summary');
   summary.textContent='Map legend';
   const entries=document.createElement('div');
-  legend.append(summary,entries);
+  const controls=document.createElement('div');
+  const toggle=(label,change)=>{
+    const row=document.createElement('label');
+    row.style.cssText='display:flex;gap:8px;align-items:center;padding:5px 2px';
+    const input=document.createElement('input');
+    input.type='checkbox';
+    input.addEventListener('change',()=>change(input.checked));
+    row.append(input,document.createTextNode(label));
+    controls.append(row);
+    return {row,input};
+  };
+  let preferenceKey,preferences;
+  function settings(){
+    const key='siteplan-labels:'+currentEventId;
+    if(key!==preferenceKey){
+      preferenceKey=key;
+      try{preferences=JSON.parse(localStorage.getItem(key));}catch{preferences=null;}
+      if(!preferences||!Array.isArray(preferences.hidden))preferences={visible:true,hidden:[]};
+    }
+    return preferences;
+  }
+  function store(){
+    try{localStorage.setItem(preferenceKey,JSON.stringify(preferences));}catch{}
+    queue();
+  }
+  const allLabels=toggle('Show labels',checked=>{settings().visible=checked;store();});
+  const selectedLabel=toggle('Show label for selected object',checked=>{
+    if(!selected?.id)return;
+    const hidden=new Set(settings().hidden);
+    if(checked)hidden.delete(selected.id);
+    else hidden.add(selected.id);
+    preferences.hidden=[...hidden];
+    store();
+  });
+  legend.append(summary,controls,entries);
   map.getDiv().parentElement.append(legend);
 
   const overlay=new google.maps.OverlayView();
@@ -37,6 +78,13 @@ function installEditorMapLabels(map, items, objects, iconFor){
     if(!projection)return;
     const viewport=map.getDiv();
     if(!viewport.clientWidth||!viewport.clientHeight)return;
+    const prefs=settings();
+    const printing=document.body.classList.contains('siteplan-print-export');
+    const liveMarkers=markers;
+    allLabels.input.checked=prefs.visible;
+    selectedLabel.row.hidden=!selected||(!isMapFootprint(selected)&&selected.type!=='label');
+    selectedLabel.row.style.display=selectedLabel.row.hidden?'none':'flex';
+    selectedLabel.input.checked=!prefs.hidden.includes(selected?.id);
     const records=items();
     const types=new Set(records.filter(item=>!item.corners&&item.type!=='label').map(item=>item.type));
     const numbered=[];
@@ -47,6 +95,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
       return container?projection.fromLatLngToContainerPixel(position):projection.fromLatLngToDivPixel(position);
     };
     records.forEach((item,index)=>{
+      if(!prefs.visible||prefs.hidden.includes(liveMarkers[index]?.id))return;
       if(!item.corners&&item.type!=='label')return;
       const center=pixel(item.position),visible=pixel(item.position,true);
       if(!center||!visible)return;
@@ -76,7 +125,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
       }
       let label;
       for(let font=Math.floor(Math.min(max,viewport.clientWidth/2));font>=11&&!label;font--)label=candidate(name,font,size);
-      if(!label){
+      if(!label&&!printing){
         label=candidate(id,11,'');
         numbered.push({id,name,size,drawn:!!label});
       }
@@ -128,10 +177,37 @@ function installEditorMapLabels(map, items, objects, iconFor){
       symbol.textContent=id;
       row(symbol,[name,size,drawn?'':'Zoom in to locate'].filter(Boolean).join(' · '));
     }
-    legend.hidden=entries.childElementCount===0;
+    legend.hidden=false;
   }
 
   overlay.setMap(map);
+  const printStyle=document.createElement('style');
+  printStyle.textContent=`
+    body.siteplan-print-export #plannerModule #map .editor-map-labels {display:block!important}
+    body.siteplan-print-export #plannerModule .editor-original-label,
+    body.siteplan-print-export #plannerModule .editor-point-marker .ml,
+    body.siteplan-print-export #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:none!important}
+    body.siteplan-print-export #plannerModule .editor-point-glyph {
+      display:grid;place-items:center;position:absolute;inset:0;color:white;pointer-events:none
+    }
+    body.siteplan-print-export #plannerModule .editor-point-glyph svg {width:68%;height:68%}
+  `;
+  document.head.append(printStyle);
+  const onPrint=()=>{if(document.body.classList.contains('siteplan-print-export'))render();};
+  window.addEventListener('beforeprint',onPrint);
+  window.addEventListener('afterprint',queue);
+  const printObserver=new MutationObserver(queue);
+  printObserver.observe(document.body,{attributes:true,attributeFilter:['class']});
+  map.getDiv().parentElement.addEventListener('click',queue,true);
   map.addListener('idle',queue);
+  const detach=overlay.onRemove;
+  overlay.onRemove=()=>{
+    window.removeEventListener('beforeprint',onPrint);
+    window.removeEventListener('afterprint',queue);
+    printObserver.disconnect();
+    map.getDiv().parentElement.removeEventListener('click',queue,true);
+    printStyle.remove();
+    detach();
+  };
   return queue;
 }
