@@ -3685,6 +3685,8 @@ function copySelected(){
       kind:'marquee',
       data:{
         type:selected.type,
+        showMapLabel:selected.showMapLabel,
+        mapIconColour:selected.mapIconColour,
         name:selected.name,
         stageStyle:selected.stageStyle,
         marqueeLength:Number(selected.marqueeLength)||10,
@@ -3698,6 +3700,8 @@ function copySelected(){
       kind:'marker',
       data:{
         type:selected.type,
+        showMapLabel:selected.showMapLabel,
+        mapIconColour:selected.mapIconColour,
         name:selected.name,
         dimensions:selected.dimensions||'',iconSize:markerIconSize(selected.iconSize),iconSizeZoom:selected.iconSizeZoom??19,toiletLayout:isToiletItem(selected)?toiletLayout(selected.toiletLayout):undefined
       }
@@ -3707,6 +3711,8 @@ function copySelected(){
       kind:'shape',
       data:{
         type:selected.type,
+        showMapLabel:selected.showMapLabel,
+        mapIconColour:selected.mapIconColour,
         name:selected.name,
         color:selected.color||'#ff8a00',
         fillOpacity:selected.fillOpacity??0.5,
@@ -3736,7 +3742,7 @@ function pasteCopied(){
       : map.getCenter().toJSON();
     const pos=geoOffset(base,2,2);
     const d=copiedElement.data;
-    addMarker(d.type,pos,{name:d.name,dimensions:d.dimensions,iconSize:d.iconSize,iconSizeZoom:d.iconSizeZoom,toiletLayout:d.toiletLayout});
+    addMarker(d.type,pos,{name:d.name,showMapLabel:d.showMapLabel,mapIconColour:d.mapIconColour,dimensions:d.dimensions,iconSize:d.iconSize,iconSizeZoom:d.iconSizeZoom,toiletLayout:d.toiletLayout});
   }else if(copiedElement.kind==='shape'){
     const d=copiedElement.data;
     const pts=d.points.map(offsetPoint);
@@ -3764,6 +3770,8 @@ function duplicateSelected(){
       type:selected.type,
       dimensions:selected.dimensions,
       name:selected.name,
+      showMapLabel:selected.showMapLabel,
+      mapIconColour:selected.mapIconColour,
       marqueeLength:selected.marqueeLength,
       marqueeWidth:selected.marqueeWidth,
       marqueeRotation:selected.marqueeRotation,
@@ -3773,7 +3781,7 @@ function duplicateSelected(){
   }
   if(selected.marker){
     const p={lat:selected.position.lat+.00002,lng:selected.position.lng+.00002};
-    addMarker(selected.type,p,{name:selected.name,dimensions:selected.dimensions,iconSize:selected.iconSize,iconSizeZoom:selected.iconSizeZoom,toiletLayout:selected.toiletLayout});
+    addMarker(selected.type,p,{name:selected.name,showMapLabel:selected.showMapLabel,mapIconColour:selected.mapIconColour,dimensions:selected.dimensions,iconSize:selected.iconSize,iconSizeZoom:selected.iconSizeZoom,toiletLayout:selected.toiletLayout});
   }else{
     const pts=selected.points.map(p=>({lat:p.lat+.00002,lng:p.lng+.00002}));
     createShape({...selected,id:crypto.randomUUID(),points:pts,overlay:undefined});
