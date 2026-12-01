@@ -1,5 +1,5 @@
 /* Interactive labels use the same projected corners as the saved footprints. */
-function installEditorMapLabels(map, items, objects){
+function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
   const legend=document.createElement('details');
   legend.className='editor-map-legend';
   const summary=document.createElement('summary');
@@ -100,7 +100,8 @@ function installEditorMapLabels(map, items, objects){
     frame=requestAnimationFrame(render);
   };
   overlay.onAdd=()=>{
-    overlay.getPanes().overlayLayer.append(layer);
+    // Float pane is above the polygon and marker panes. Labels still pass clicks through.
+    overlay.getPanes().floatPane.append(layer);
     resize.observe(map.getDiv());
   };
   overlay.onRemove=()=>{resize.disconnect();cancelAnimationFrame(frame);layer.remove();legend.remove();};
@@ -188,7 +189,7 @@ function installEditorMapLabels(map, items, objects){
       if(!center||!visible)return;
       if(pointIcon){
         const content=liveMarkers[index]?.content;
-        const glyph=content?.querySelector('.mi');
+        const glyph=content?.querySelector('.editor-point-glyph')||content?.querySelector('.mi');
         if(!glyph)return;
         const geometry=preservesGeometry(item.type);
         const hit=geometry?hits.find(other=>other.index===index):null;
@@ -311,7 +312,9 @@ function installEditorMapLabels(map, items, objects){
       const symbol=document.createElement('span');
       symbol.className='editor-map-key-icon';
       symbol.style.background=shade;
-      symbol.textContent=meta?.[1]||'•';
+      const artwork=preservesGeometry(type)?null:iconFor(type);
+      if(artwork)symbol.innerHTML=artwork;
+      else symbol.textContent=meta?.[1]||'•';
       row(symbol,meta?.[2]||type);
     }
     for(const {id,name,size,drawn} of numbered){
@@ -335,8 +338,13 @@ function installEditorMapLabels(map, items, objects){
     .editor-print-label-key>div>div {break-inside:avoid}
     #plannerModule .editor-icon-properties {padding:8px 0;border-top:1px solid #d4dce5;margin-top:8px}
     #plannerModule .editor-icon-properties input[type=color] {width:44px;height:28px;cursor:pointer}
-    body #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:flex!important}
-    body #plannerModule .editor-point-marker .editor-point-glyph {display:none!important}
+    body #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:none!important}
+    body #plannerModule .editor-point-marker .editor-point-glyph {
+      display:grid!important;place-items:center;position:absolute;inset:0;
+      color:#fff!important;pointer-events:none
+    }
+    body #plannerModule .editor-point-marker .editor-point-glyph svg {width:68%;height:68%}
+    #plannerModule .editor-map-labels,#plannerModule .editor-map-label {pointer-events:none!important}
     body #plannerModule .editor-point-marker:not(.site-text-label,.portaloo-marker,.table-marker,.barleaner-marker) {background:var(--editor-custom-icon,var(--marker))!important}
         body #plannerModule .editor-point-marker:not(.site-text-label,.portaloo-marker,.table-marker,.barleaner-marker) .mi {color:#fff!important}
     #plannerModule .editor-point-with-badge {opacity:0!important}
