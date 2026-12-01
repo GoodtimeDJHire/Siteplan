@@ -32,6 +32,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
       try{preferences=JSON.parse(localStorage.getItem(key));}catch{preferences=null;}
       if(!preferences||!Array.isArray(preferences.hidden))preferences={visible:true,hidden:[]};
     }
+    if(!preferences.colors||typeof preferences.colors!=='object')preferences.colors={};
     return preferences;
   }
   function store(){
@@ -47,6 +48,30 @@ function installEditorMapLabels(map, items, objects, iconFor){
     preferences.hidden=[...hidden];
     store();
   });
+  const colourRow=document.createElement('label');
+  colourRow.style.cssText='display:flex;gap:8px;align-items:center;padding:5px 2px';
+  const colour=document.createElement('input');
+  colour.type='color';
+  const reset=document.createElement('button');
+  reset.type='button';
+  reset.textContent='Reset';
+  const selectedIcon=()=>selected?.id&&selected.content?.querySelector('.editor-point-glyph')?selected:null;
+  const defaultColour=type=>objects.find(meta=>meta[0]===type)?.[3]||'#435f66';
+  const iconColour=(item,prefs)=>/^#[0-9a-f]{6}$/i.test(prefs.colors[item?.id]||'')?prefs.colors[item.id]:defaultColour(item?.type);
+  colour.addEventListener('input',()=>{
+    const item=selectedIcon();
+    if(!item)return;
+    settings().colors[item.id]=colour.value;
+    store();
+  });
+  reset.addEventListener('click',()=>{
+    const item=selectedIcon();
+    if(!item)return;
+    delete settings().colors[item.id];
+    store();
+  });
+  colourRow.append(document.createTextNode('Icon colour'),colour,reset);
+  controls.append(colourRow);
   legend.append(summary,controls,entries);
   map.getDiv().parentElement.append(legend);
 
@@ -86,8 +111,20 @@ function installEditorMapLabels(map, items, objects, iconFor){
     selectedLabel.row.hidden=!selected||(!selected.marker&&!isMapFootprint(selected));
     selectedLabel.row.style.display=selectedLabel.row.hidden?'none':'flex';
     selectedLabel.input.checked=!prefs.hidden.includes(selected?.id);
+    const target=selectedIcon();
+    colourRow.style.display=target?'flex':'none';
+    if(target){
+      colour.value=iconColour(target,prefs);
+      reset.disabled=!Object.hasOwn(prefs.colors,target.id);
+    }
     const records=items();
-    const types=new Set(records.filter(item=>!item.corners&&item.type!=='label').map(item=>item.type));
+    const types=new Map();
+    records.forEach((item,index)=>{
+      if(item.corners||item.type==='label')return;
+      const marker=liveMarkers[index];
+      const shade=iconColour({...marker,type:item.type},prefs);
+      types.set(item.type+':'+shade,{type:item.type,shade});
+    });
     const numbered=[];
     const occupied=[];
     const fragment=document.createDocumentFragment();
@@ -98,6 +135,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
     const hits=records.flatMap((item,index)=>{
       const content=liveMarkers[index]?.content;
       content?.classList.remove('editor-point-with-badge');
+      if(content?.querySelector('.editor-point-glyph'))content.style.setProperty('--editor-custom-icon',iconColour(liveMarkers[index],prefs));
       if(!content||item.corners||item.type==='label')return [];
       const center=pixel(item.position);
       const size=content.getBoundingClientRect();
@@ -123,7 +161,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
         badge.style.top=center.y+'px';
         const symbol=document.createElement('span');
         symbol.className='editor-icon-badge-symbol';
-        symbol.style.background=objects.find(meta=>meta[0]===item.type)?.[3]||'#435f66';
+        symbol.style.background=iconColour(liveMarkers[index],prefs);
         symbol.append(...[...glyph.children].map(child=>child.cloneNode(true)));
         const name=document.createElement('span');
         name.className='editor-icon-badge-name';
@@ -185,7 +223,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
     });
     layer.replaceChildren(fragment);
 
-    const key=JSON.stringify([[...types],numbered]);
+    const key=JSON.stringify([[...types.keys()],numbered]);
     if(key===legendKey)return;
     legendKey=key;
     entries.replaceChildren();
@@ -197,11 +235,11 @@ function installEditorMapLabels(map, items, objects, iconFor){
       line.append(symbol,text);
       entries.append(line);
     };
-    for(const type of types){
+    for(const {type,shade} of types.values()){
       const meta=objects.find(item=>item[0]===type);
       const symbol=document.createElement('span');
       symbol.className='editor-map-key-icon';
-      symbol.style.background=meta?.[3]||'#52666e';
+      symbol.style.background=shade;
       const icon=iconFor(type);
       if(icon)symbol.innerHTML=icon;
       else symbol.textContent=meta?.[1]||'•';
@@ -218,7 +256,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
   overlay.setMap(map);
   const printStyle=document.createElement('style');
   printStyle.textContent=`
-    #plannerModule .editor-point-with-badge {opacity:0!important}
+    #plannerModule .editor-point-marker:has(.editor-point-glyph) {background:var(--editor-custom-icon,var(--marker))!important}\n    #plannerModule .editor-point-with-badge {opacity:0!important}
     #plannerModule #map .editor-icon-badge {
       box-sizing:border-box;width:98px;height:28px;display:flex;gap:4px;align-items:center;
       padding:2px 4px 2px 2px;border:1px solid #52666e;border-radius:5px;
