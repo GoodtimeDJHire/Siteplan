@@ -1,27 +1,21 @@
-// Keep the exit pictogram consistent between placed markers and their legend.
-const originalEditorObjectIcon=eventObjectIcon;
-eventObjectIcon=function(type){
-  if(type==='bar')return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14l-2 17a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L5 3Z"/><path d="M6 8h12"/><path d="M9 11h6l-.7 7H9.7Z" fill="currentColor" stroke="none"/></svg>';
-  if(type!=='fireexit')return originalEditorObjectIcon(type);
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 21H4V3h10v5M14 17v4h-4M13 12h8m-3-3 3 3-3 3"/><circle cx="9" cy="8" r="1.2" fill="currentColor" stroke="none"/><path d="m7 13 2-3 2 2m-2 0 1 3-2 3m2-3 2 2"/></svg>';
-};
-
 /* Interactive labels use the same projected corners as the saved footprints. */
-function installEditorMapLabels(map, items, objects, iconFor){
+function installEditorMapLabels(map, items, objects){
   const legend=document.createElement('details');
   legend.className='editor-map-legend';
   const summary=document.createElement('summary');
   summary.textContent='Map legend';
   const entries=document.createElement('div');
   const controls=document.createElement('div');
-  const toggle=(label,change)=>{
+  const properties=document.createElement('div');
+  properties.className='editor-icon-properties';
+  const toggle=(label,change,container=controls)=>{
     const row=document.createElement('label');
     row.style.cssText='display:flex;gap:8px;align-items:center;padding:5px 2px';
     const input=document.createElement('input');
     input.type='checkbox';
     input.addEventListener('change',()=>change(input.checked));
     row.append(input,document.createTextNode(label));
-    controls.append(row);
+    container.append(row);
     return {row,input};
   };
   let preferenceKey,preferences;
@@ -32,6 +26,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
       try{preferences=JSON.parse(localStorage.getItem(key));}catch{preferences=null;}
       if(!preferences||!Array.isArray(preferences.hidden))preferences={visible:true,hidden:[]};
     }
+    if(!Array.isArray(preferences.labeled))preferences.labeled=[];
     if(!preferences.colors||typeof preferences.colors!=='object')preferences.colors={};
     return preferences;
   }
@@ -42,12 +37,17 @@ function installEditorMapLabels(map, items, objects, iconFor){
   const allLabels=toggle('Show labels',checked=>{settings().visible=checked;store();});
   const selectedLabel=toggle('Show label for selected object',checked=>{
     if(!selected?.id)return;
-    const hidden=new Set(settings().hidden);
+    const prefs=settings();
+    const hidden=new Set(prefs.hidden);
+    const labeled=new Set(prefs.labeled);
+    if(checked)labeled.add(selected.id);
+    else labeled.delete(selected.id);
+    prefs.labeled=[...labeled];
     if(checked)hidden.delete(selected.id);
     else hidden.add(selected.id);
-    preferences.hidden=[...hidden];
+    prefs.hidden=[...hidden];
     store();
-  });
+  },properties);
   const colourRow=document.createElement('label');
   colourRow.style.cssText='display:flex;gap:8px;align-items:center;padding:5px 2px';
   const colour=document.createElement('input');
@@ -55,7 +55,9 @@ function installEditorMapLabels(map, items, objects, iconFor){
   const reset=document.createElement('button');
   reset.type='button';
   reset.textContent='Reset';
-  const selectedIcon=()=>selected?.id&&selected.content?.querySelector('.editor-point-glyph')?selected:null;
+  const hasIcon=item=>!!(item?.marker&&item.type!=='label'&&item.content?.querySelector('.mi'));
+  const selectedIcon=()=>selected?.id&&hasIcon(selected)?selected:null;
+  const labelEnabled=(item,prefs)=>!!item&&!prefs.hidden.includes(item.id)&&(!hasIcon(item)||prefs.labeled.includes(item.id));
   const defaultColour=type=>objects.find(meta=>meta[0]===type)?.[3]||'#435f66';
   const iconColour=(item,prefs)=>/^#[0-9a-f]{6}$/i.test(prefs.colors[item?.id]||'')?prefs.colors[item.id]:defaultColour(item?.type);
   colour.addEventListener('input',()=>{
@@ -71,7 +73,9 @@ function installEditorMapLabels(map, items, objects, iconFor){
     store();
   });
   colourRow.append(document.createTextNode('Icon colour'),colour,reset);
-  controls.append(colourRow);
+  properties.append(colourRow);
+  properties.hidden=true;
+  document.getElementById('selectionCard')?.append(properties);
   legend.append(summary,controls,entries);
   map.getDiv().parentElement.append(legend);
 
@@ -110,7 +114,8 @@ function installEditorMapLabels(map, items, objects, iconFor){
     allLabels.input.checked=prefs.visible;
     selectedLabel.row.hidden=!selected||(!selected.marker&&!isMapFootprint(selected));
     selectedLabel.row.style.display=selectedLabel.row.hidden?'none':'flex';
-    selectedLabel.input.checked=!prefs.hidden.includes(selected?.id);
+    selectedLabel.input.checked=labelEnabled(selected,prefs);
+    properties.hidden=selectedLabel.row.hidden;
     const target=selectedIcon();
     colourRow.style.display=target?'flex':'none';
     if(target){
@@ -135,7 +140,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
     const hits=records.flatMap((item,index)=>{
       const content=liveMarkers[index]?.content;
       content?.classList.remove('editor-point-with-badge');
-      if(content?.querySelector('.editor-point-glyph'))content.style.setProperty('--editor-custom-icon',iconColour(liveMarkers[index],prefs));
+      if(hasIcon(liveMarkers[index]))content.style.setProperty('--editor-custom-icon',iconColour(liveMarkers[index],prefs));
       if(!content||item.corners||item.type==='label')return [];
       const center=pixel(item.position);
       const size=content.getBoundingClientRect();
@@ -144,14 +149,14 @@ function installEditorMapLabels(map, items, objects, iconFor){
     });
     const collides=(box,other)=>box.left<other.right&&box.right>other.left&&box.top<other.bottom&&box.bottom>other.top;
     records.forEach((item,index)=>{
-      if(!prefs.visible||prefs.hidden.includes(liveMarkers[index]?.id))return;
+      if(!prefs.visible||!labelEnabled(liveMarkers[index],prefs))return;
       const pointIcon=!item.corners&&item.type!=='label';
       const center=pixel(item.position),visible=pixel(item.position,true);
       if(!center||!visible)return;
       if(pointIcon){
         const content=liveMarkers[index]?.content;
-        const glyph=content?.querySelector('.editor-point-glyph');
-        if(!glyph)return;
+        const glyph=content?.querySelector('.mi');
+        if(!glyph||item.type==='toilet'||item.type==='portabletoilet'||item.type==='table'||item.type==='barleaner')return;
         const box={left:center.x-49,right:center.x+49,top:center.y-14,bottom:center.y+14};
         if(visible.x<49||visible.y<14||visible.x>viewport.clientWidth-49||visible.y>viewport.clientHeight-14||
           occupied.some(other=>collides(box,other))||hits.some(other=>other.index!==index&&collides(box,other)))return;
@@ -162,7 +167,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
         const symbol=document.createElement('span');
         symbol.className='editor-icon-badge-symbol';
         symbol.style.background=iconColour(liveMarkers[index],prefs);
-        symbol.append(...[...glyph.children].map(child=>child.cloneNode(true)));
+        symbol.append(...[...glyph.childNodes].map(child=>child.cloneNode(true)));
         const name=document.createElement('span');
         name.className='editor-icon-badge-name';
         name.textContent=item.name;
@@ -240,9 +245,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
       const symbol=document.createElement('span');
       symbol.className='editor-map-key-icon';
       symbol.style.background=shade;
-      const icon=iconFor(type);
-      if(icon)symbol.innerHTML=icon;
-      else symbol.textContent=meta?.[1]||'•';
+      symbol.textContent=meta?.[1]||'•';
       row(symbol,meta?.[2]||type);
     }
     for(const {id,name,size,drawn} of numbered){
@@ -256,7 +259,12 @@ function installEditorMapLabels(map, items, objects, iconFor){
   overlay.setMap(map);
   const printStyle=document.createElement('style');
   printStyle.textContent=`
-    #plannerModule .editor-point-marker:has(.editor-point-glyph) {background:var(--editor-custom-icon,var(--marker))!important}\n    #plannerModule .editor-point-with-badge {opacity:0!important}
+    #plannerModule .editor-icon-properties {padding:8px 0;border-top:1px solid #d4dce5;margin-top:8px}
+    #plannerModule .editor-icon-properties input[type=color] {width:44px;height:28px;cursor:pointer}
+    body #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:flex!important}
+    body #plannerModule .editor-point-marker .editor-point-glyph {display:none!important}
+    body #plannerModule .editor-point-marker:not(.site-text-label,.portaloo-marker,.table-marker,.barleaner-marker) {background:var(--editor-custom-icon,var(--marker))!important}
+        #plannerModule .editor-point-with-badge {opacity:0!important}
     #plannerModule #map .editor-icon-badge {
       box-sizing:border-box;width:98px;height:28px;display:flex;gap:4px;align-items:center;
       padding:2px 4px 2px 2px;border:1px solid #52666e;border-radius:5px;
@@ -269,12 +277,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
     .editor-icon-badge-name {min-width:0;overflow:hidden;text-overflow:ellipsis}
     body.siteplan-print-export #plannerModule #map .editor-map-labels {display:block!important}
     body.siteplan-print-export #plannerModule .editor-original-label,
-    body.siteplan-print-export #plannerModule .editor-point-marker .ml,
-    body.siteplan-print-export #plannerModule .editor-point-marker:has(.editor-point-glyph) .mi {display:none!important}
-    body.siteplan-print-export #plannerModule .editor-point-glyph {
-      display:grid;place-items:center;position:absolute;inset:0;color:white;pointer-events:none
-    }
-    body.siteplan-print-export #plannerModule .editor-point-glyph svg {width:68%;height:68%}
+    body.siteplan-print-export #plannerModule .editor-point-marker .ml {display:none!important}
   `;
   document.head.append(printStyle);
   const onPrint=()=>{if(document.body.classList.contains('siteplan-print-export'))render();};
@@ -284,6 +287,14 @@ function installEditorMapLabels(map, items, objects, iconFor){
   printObserver.observe(document.body,{attributes:true,attributeFilter:['class']});
   map.getDiv().parentElement.addEventListener('click',queue,true);
   map.addListener('idle',queue);
+  const drawInspector=window.refreshInspector;
+  if(typeof drawInspector==='function'){
+    window.refreshInspector=function(){
+      const result=drawInspector.apply(this,arguments);
+      queue();
+      return result;
+    };
+  }
   const detach=overlay.onRemove;
   overlay.onRemove=()=>{
     window.removeEventListener('beforeprint',onPrint);
@@ -291,6 +302,7 @@ function installEditorMapLabels(map, items, objects, iconFor){
     printObserver.disconnect();
     map.getDiv().parentElement.removeEventListener('click',queue,true);
     printStyle.remove();
+    properties.remove();
     detach();
   };
   return queue;
