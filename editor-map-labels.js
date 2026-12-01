@@ -52,7 +52,7 @@ function installEditorMapLabels(map, items, objects){
   const labelEnabled=(item,prefs)=>{
     if(!item)return false;
     if(typeof item.showMapLabel==='boolean')return item.showMapLabel;
-    if(isMapFootprint(item))return true;
+    if(isMapFootprint(item))return !prefs.hidden.includes(item.id);
     return !prefs.hidden.includes(item.id)&&(!hasIcon(item)||prefs.labeled.includes(item.id));
   };
   const defaultColour=type=>objects.find(meta=>meta[0]===type)?.[3]||'#435f66';
