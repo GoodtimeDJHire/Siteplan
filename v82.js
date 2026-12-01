@@ -456,3 +456,96 @@ installButton();
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureToggle,{once:true});
   else ensureToggle();
 })();
+
+// AdvancedMarkerElement uses a map property. Detach footprint badges before
+// the legacy plan cleanup calls the classic Marker method on them.
+if(typeof window.clearVisualPlan==='function'){
+  const clearSitePlan=window.clearVisualPlan;
+  window.clearVisualPlan=function(){
+    for(const item of markers){
+      if(item.marqueeLabel&&typeof item.marqueeLabel.setMap!=='function'){
+        item.marqueeLabel.map=null;
+        item.marqueeLabel=null;
+      }
+    }
+    return clearSitePlan.apply(this,arguments);
+  };
+}
+
+// Open an owner-approved shared snapshot as a separate editable event.
+(()=>{
+  const token=new URLSearchParams(location.hash.slice(1)).get('restoreMap');
+  if(!/^[a-f0-9]{44}$/.test(token||''))return;
+  const show=()=>{
+    const panel=document.createElement('div');
+    panel.style.cssText='position:fixed;z-index:1000;bottom:20px;right:16px;width:min(360px,calc(100vw - 32px));background:white;color:#192735;border:1px solid #cfdae4;border-radius:12px;padding:16px;box-shadow:0 5px 30px #19304038';
+    const heading=document.createElement('strong');
+    heading.textContent='Recover saved site map';
+    const status=document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent='Sign in to the account that owns the original event, then restore the snapshot as a separate editable event.';
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='btn primary';
+    button.textContent='Restore editable copy';
+    panel.append(heading,status,button);
+    document.body.append(panel);
+
+    button.addEventListener('click',async()=>{
+      button.disabled=true;
+      try{
+        const session=await cloudSession();
+        if(!session){
+          document.getElementById('homeSignIn')?.click();
+          status.textContent='Sign in, then select Restore editable copy again.';
+          return;
+        }
+        status.textContent='Checking the saved map…';
+        const response=await fetch('/api/public-map-share?token='+encodeURIComponent(token),{cache:'no-store'});
+        const {share}=await response.json();
+        if(!response.ok||!share?.plan||!Array.isArray(share.plan.markers)||!Array.isArray(share.plan.shapes)){
+          throw new Error('This saved map is unavailable.');
+        }
+        const ownerId=session.user.id;
+        const {data:source,error:sourceError}=await siteplanCloud.from('events').select('id').eq('id',share.eventId).eq('owner_id',ownerId).maybeSingle();
+        if(sourceError||!source)throw new Error('Sign in to the account that owns the original event.');
+        // The same owner and snapshot always use the same recovered event ID.
+        const bytes=new TextEncoder().encode([ownerId,share.eventId,share.updatedAt,'siteplan-restore'].join(':'));
+        const hex=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(byte=>byte.toString(16).padStart(2,'0')).join('');
+        const id=[hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-');
+        const name=(share.eventName||'Site map')+' (Recovered)';
+        let {data:row,error}=await siteplanCloud.from('events').select('*').eq('id',id).eq('owner_id',ownerId).maybeSingle();
+        if(error)throw error;
+        if(!row){
+          const payload={id,owner_id:ownerId,name,venue:share.venue||null,event_date:share.eventDate||null,
+            status:'active',plan_data:{...share.plan,eventName:name},budget_data:[{total:0}]};
+          const inserted=await siteplanCloud.from('events').insert(payload).select().single();
+          if(inserted.error?.code==='23505'){
+            const existing=await siteplanCloud.from('events').select('*').eq('id',id).eq('owner_id',ownerId).single();
+            if(existing.error)throw existing.error;
+            row=existing.data;
+          }else{
+            if(inserted.error)throw inserted.error;
+            row=inserted.data;
+          }
+        }
+        const event=cloudEventToLocal(row);
+        if(!events.some(item=>item.id===id))events.unshift(event);
+        localStorage.setItem('siteplan_events',JSON.stringify(events));
+        status.textContent='Recovered '+event.plan.markers.length+' objects and '+event.plan.shapes.length+' drawings. Open the recovered event from your dashboard.';
+        const open=document.createElement('a');
+        open.className='btn primary';
+        open.href='/?view=planner&event='+encodeURIComponent(id);
+        open.textContent='Open recovered map';
+        open.addEventListener('click',()=>localStorage.setItem('siteplan_current_event_id',id));
+        button.replaceWith(open);
+      }catch(error){
+        status.textContent=error.message||'Could not restore this map.';
+      }finally{
+        button.disabled=false;
+      }
+    });
+  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show,{once:true});
+  else show();
+})();
