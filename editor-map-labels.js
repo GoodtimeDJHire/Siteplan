@@ -295,13 +295,6 @@ function installEditorMapLabels(map, items, objects, iconFor=eventObjectIcon){
           if(label)break;
         }
       }
-      // Keep enabled text visible in the editor even when no collision-free placement fits.
-      if(!label&&!printing&&visible.x>=0&&visible.x<=viewport.clientWidth&&visible.y>=0&&visible.y<=viewport.clientHeight){
-        const font=11,small=9;
-        const bw=Math.max(width(name,font,700),width(size,small,600))+6;
-        const bh=(font+(size?small:0))*1.12+4;
-        label={lines:[name],font,dimension:size,small,x:center.x,y:center.y,inside:true,box:{left:center.x-bw/2,right:center.x+bw/2,top:center.y-bh/2,bottom:center.y+bh/2}};
-      }
       if(!label){overflowLabels.push({name,size});return;}
       occupied.push(label.box);
       if(!label.inside){
