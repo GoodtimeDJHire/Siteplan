@@ -3178,7 +3178,7 @@ function openEvent(id){savePlan(false);currentEventId=id;localStorage.setItem('s
 function deleteEvent(id){if(!confirm('Delete this saved event and its local plan?'))return;events=events.filter(e=>e.id!==id);tenders=tenders.filter(t=>t.eventId!==id);saveTenders();if(currentEventId===id){currentEventId=events[0]?.id||'';localStorage.setItem('siteplan_current_event_id',currentEventId)}saveEvents();renderEvents()}
 
 function initApp(){
-  map=new google.maps.Map(byId('map'),{center:{lat:-41.2866,lng:174.7756},zoom:18,mapTypeId:'satellite',tilt:0,mapId:'DEMO_MAP_ID',streetViewControl:false,fullscreenControl:true,mapTypeControl:true,gestureHandling:'greedy'});
+  map=new google.maps.Map(byId('map'),{center:{lat:-41.2866,lng:174.7756},zoom:18,mapTypeId:'hybrid',tilt:0,mapId:'DEMO_MAP_ID',streetViewControl:false,fullscreenControl:true,mapTypeControl:true,gestureHandling:'greedy'});
   queueEditorMapLabels=installEditorMapLabels(map,editorLabelItems,OBJECT_TYPES,eventObjectIcon);
   setupPlaces(); buildObjectButtons(); setupIconSearch(); buildColourPalette(); wireUI(); ensureCurrentEvent();
   map.addListener('click',e=>{
@@ -3217,7 +3217,7 @@ function setupPlaces(){
         map.setCenter(place.location);
         map.setZoom(19);
       }
-      map.setMapTypeId('satellite');
+      // Preserve the selected base map and its street-label setting when searching.
       autoSave();
       toast(place.displayName||'Location loaded');
     });
