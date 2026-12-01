@@ -2272,6 +2272,7 @@ body.siteplan-print-export .print-marquee-label{font-size:10px!important;padding
   body.siteplan-print-export #plannerModule>.map-wrap,body.siteplan-print-export #plannerModule #map{position:absolute!important;inset:0!important;width:100vw!important;height:100vh!important}
 }
 </style>
+<link rel="stylesheet" href="/map-export.css">
 </head>
 <body>
 
@@ -2364,8 +2365,7 @@ body.siteplan-print-export .print-marquee-label{font-size:10px!important;padding
       <button class="btn" id="redoBtn" title="Redo (⌘⇧Z / Ctrl+Y)">Redo</button>
       <button class="btn" id="saveBtn">Save</button>
       <button class="btn" id="clearBtn">Clear</button>
-      <button class="btn" id="illustratedExportToggle" type="button" role="switch" aria-checked="false" aria-pressed="false" title="Toggle a simplified, hand-drawn look for the exported PDF">Illustrated PDF: Off</button>
-      <button class="btn primary" id="printBtn">Export PDF</button>
+      <button class="btn primary" id="printBtn">Export Map</button>
     </div>
     <input id="eventName" class="event-name" value="Untitled Site Plan" aria-label="Event name" />
     <div class="search-wrap"><div class="place-host" id="placeHost"></div></div>
@@ -3789,94 +3789,45 @@ function wireUI(){
 
   byId('finishDraw').onclick=finishDrawing;byId('cancelDraw').onclick=()=>cancelDrawing(true);byId('finishDrawTop').onclick=finishDrawing;byId('cancelDrawTop').onclick=()=>cancelDrawing(true);byId('saveBtn').onclick=()=>savePlan(true);byId('clearBtn').onclick=clearPlan;byId('printBtn').onclick=exportMapPdf;
 
-function exportMapPdf(){
-  const bounds=new google.maps.LatLngBounds();
-  let found=false;
-  const extend=point=>{
-    if(!point)return;
-    const lat=typeof point.lat==='function'?point.lat():Number(point.lat);
-    const lng=typeof point.lng==='function'?point.lng():Number(point.lng);
-    if(Number.isFinite(lat)&&Number.isFinite(lng)){bounds.extend({lat,lng});found=true}
-  };
-  markers.forEach(item=>{
-    if(isMapFootprint(item))marqueeCorners(item).forEach(extend);
-    else extend(item.marker?.position||item.position);
+async function exportMapPdf(){
+  if(!map?.getBounds()){
+    toast('Wait for the map to finish loading');
+    return;
+  }
+  const point=p=>p&&({lat:typeof p.lat==='function'?p.lat():p.lat,lng:typeof p.lng==='function'?p.lng():p.lng});
+  const metadata=new Map(OBJECT_TYPES.map(row=>[row[0],row]));
+  const features=markers.map((item,index)=>{
+    const footprint=isMapFootprint(item);
+    const type=item.stageStyle?'stage':item.type;
+    const meta=metadata.get(type);
+    const layout=isToiletItem(item)?toiletLayout(item.toiletLayout):null;
+    const count=Number(item.securityCount);
+    return {
+      id:'marker-'+index,type,name:item.name||meta?.[2]||type,
+      detail:item.type==='security'&&count>0?'Approx. '+count+' guards':layout&&(layout.rows*layout.columns>1)?layout.rows*layout.columns+' toilets':'',
+      measurement:footprint?measurement(item):item.dimensions||'',
+      position:point((footprint?item.position:item.marker?.position)||item.position),
+      outline:footprint?marqueeCorners(item).map(point):null,
+      fill:footprint?footprintFill(item):null,
+      icon:layout?toiletGridSVG(layout):(['table','barleaner'].includes(type)?furnitureMarkerSVG(type):eventObjectIcon(type)),
+      rotation:layout?.rotation||0,
+      symbol:meta?.[1]||'•'
+    };
   });
-  shapes.forEach(item=>(item.points||[]).forEach(extend));
-  if(!found){toast('Add map items before exporting');return}
-
-  const previousCenter=map.getCenter();
-  const previousZoom=map.getZoom();
-  const previousSelection=selected;
-  const savedMarkerStyles=new Map();
-  clearSelection();
-  document.body.classList.add('siteplan-print-export');
-  google.maps.event.trigger(map,'resize');
-  map.fitBounds(bounds,72);
-
-  let printStarted=false;
-  let fallbackTimer;
-  const startPrint=()=>{
-    if(printStarted)return;
-    printStarted=true;
-    clearTimeout(fallbackTimer);
-    markers.forEach(item=>{
-      if(!item.content)return;
-      savedMarkerStyles.set(item,item.content.getAttribute('style')||'');
-      item.content.classList.add('print-site-marker');
-      const size=Math.max(18,Math.min(30,markerIconSize(item.iconSize??34)*0.75));
-      item.content.style.setProperty('transform','none','important');
-      item.content.style.setProperty('transform-origin','center center','important');
-      item.content.style.setProperty('width',size+'px','important');
-      item.content.style.setProperty('height',size+'px','important');
-      item.content.style.setProperty('min-width',size+'px','important');
-      const label=item.content.querySelector('.ml');
-      if(label){
-        label.style.setProperty('font-size','8px','important');
-        label.style.setProperty('max-width','96px','important');
-        label.style.setProperty('overflow','hidden','important');
-        label.style.setProperty('text-overflow','clip','important');
-        label.style.setProperty('position','absolute','important');
-        label.style.setProperty('top','100%','important');
-        label.style.setProperty('left','50%','important');
-        label.style.setProperty('transform','translateX(-50%)','important');
-        label.style.setProperty('padding','2px 4px','important');
-        label.style.setProperty('border','1px solid #333','important');
-        label.style.setProperty('border-radius','3px','important');
-        label.style.setProperty('background','#fff','important');
-        label.style.setProperty('color','#111','important');
-        label.style.setProperty('white-space','nowrap','important');
-        label.style.setProperty('z-index','1','important');
-      }
-      const icon=item.content.querySelector('.mi');
-      if(icon){icon.style.setProperty('font-size','clamp(8px, 0.55em, 13px)','important');icon.style.setProperty('max-width','100%','important');icon.style.setProperty('overflow','hidden','important');icon.style.setProperty('white-space','nowrap','important');}
-      if(isToiletItem(item))applyToiletLayout(item);
-    });
-    markers.filter(item=>isMapFootprint(item)).forEach(item=>{
-      item.marqueeLabelText?.classList.add('print-marquee-label');
-    });
-    setTimeout(()=>window.print(),100);
-  };
-  const cleanup=()=>{
-    clearTimeout(fallbackTimer);
-    document.body.classList.remove('siteplan-print-export');
-    savedMarkerStyles.forEach((style,item)=>{
-      item.content?.classList.remove('print-site-marker');
-      if(item.content){
-        if(style)item.content.setAttribute('style',style);
-        else item.content.removeAttribute('style');
-      }
-    });
-    markers.filter(item=>isMapFootprint(item)).forEach(item=>item.marqueeLabelText?.classList.remove('print-marquee-label'));
-    google.maps.event.trigger(map,'resize');
-    map.setCenter(previousCenter);
-    map.setZoom(previousZoom);
-    refreshGroundMarkerSizes();
-    if(previousSelection)selectItem(previousSelection);
-  };
-  window.addEventListener('afterprint',cleanup,{once:true});
-  google.maps.event.addListenerOnce(map,'idle',startPrint);
-  fallbackTimer=setTimeout(startPrint,2500);
+  shapes.forEach((item,index)=>{
+    const points=item.overlay.getPath().getArray().map(point);
+    if(points.length<2)return;
+    features.push({id:'shape-'+index,type:item.type,name:item.name||({zone:'Event Zone',route:'Access Route',barrier:'Barrier / Fence'}[item.type]||item.type),
+      points,color:item.color,opacity:item.fillOpacity,measurement:measurement(item),
+      fence:fenceKindForShape(item.type,item.name)});
+  });
+  try{
+    const { openMapExport }=await import('/map-export.mjs');
+    openMapExport({title:byId('eventName').value,features,view:map.getBounds().toJSON(),maps:google.maps});
+  }catch(error){
+    console.error('Map export failed',error);
+    toast('Could not open map export. Please try again.');
+  }
 }
   byId('deleteBtn').onclick=deleteSelected;byId('duplicateBtn').onclick=duplicateSelected;
   byId('selName').addEventListener('input',e=>{if(!selected)return;selected.name=e.target.value;if(selected.content){const label=selected.content.querySelector('.ml');if(label)label.textContent=selected.name;const tableNumber=selected.content.querySelector('.table-number');if(tableNumber)tableNumber.textContent=selected.name;selected.marker.title=selected.name}if(selected.type==='food')updateMarqueeOverlay(selected);updateStats();autoSave()});
@@ -3943,7 +3894,7 @@ function exportMapPdf(){
   });
 
 byId('selColour').addEventListener('input',e=>{if(!selected||selected.marker)return;selected.color=e.target.value;selected.overlay.setOptions({strokeColor:selected.color,fillColor:selected.color});autoSave()});byId('eventName').addEventListener('input',autoSave);
-  document.addEventListener('keydown',e=>{if((e.key==='Delete'||e.key==='Backspace')&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))deleteSelected();if(e.key==='Escape')cancelDrawing()});
+  document.addEventListener('keydown',e=>{if(e.target.closest?.('.mx-dialog'))return;if((e.key==='Delete'||e.key==='Backspace')&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))deleteSelected();if(e.key==='Escape')cancelDrawing()});
 }
 
 
@@ -3958,6 +3909,7 @@ document.addEventListener('pointerdown',e=>{
 
 
 document.addEventListener('keydown',e=>{
+  if(e.target.closest?.('.mx-dialog'))return;
   const mod=e.metaKey||e.ctrlKey;
   if(!mod)return;
 
@@ -5050,7 +5002,8 @@ async function siteplanAuthInit(){
 </div>
 
 <script src="/siteplan-runtime-20260916.js"></script>
-<script src="/v82.js?v=20261201-illustrated-toggle-2"></script>
+<script src="/v82.js?v=20261201-map-export"></script>
+
 <script>
 window.addEventListener('DOMContentLoaded', async () => {
   ['supplierSearch','supplierCategoryFilter','supplierRegionFilter'].forEach(id=>{
